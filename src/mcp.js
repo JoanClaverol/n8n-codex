@@ -1,5 +1,5 @@
 import readline from 'node:readline';
-import { ensureContainer, exportWorkflows, importWorkflow } from './docker.js';
+import { ensureContainer, exportWorkflows, importWorkflow, reactivationWarning } from './docker.js';
 import { BridgeError } from './error.js';
 
 const TOOLS = [
@@ -26,6 +26,7 @@ const TOOLS = [
       '{ id, name, type, typeVersion, position, parameters }; "connections" is keyed by node NAME ' +
       '(shape: { "<source name>": { "main": [[ { "node": "<target name>", "type": "main", "index": 0 } ]] } }); ' +
       'every node keeps a stable unique id (UUID for new nodes) and a unique name. ' +
+      'An active workflow stays active: it is re-published on the new version automatically (the result carries a "warning" if that failed). ' +
       'After updating, the user must refresh their n8n browser tab to see the change.',
     inputSchema: {
       type: 'object',
@@ -65,12 +66,16 @@ async function callTool(cfg, name, args) {
       if (!Array.isArray(wf.nodes) || typeof wf.connections !== 'object' || wf.connections === null) {
         throw new BridgeError('Workflow must contain "nodes" (array) and "connections" (object). Nothing was saved.');
       }
-      await importWorkflow(cfg.container, wf);
+      const result = await importWorkflow(cfg.container, wf);
+      const warning = reactivationWarning(result);
       return {
         ok: true,
         id: wf.id,
         name: wf.name,
-        note: `Saved to n8n. Tell the user to refresh ${cfg.n8nUrl}/workflow/${wf.id ?? ''} to see it.`,
+        active: result.republished,
+        note: `Saved to n8n. Tell the user to refresh ${cfg.n8nUrl}/workflow/${wf.id ?? ''} to see it.`
+          + (result.republished ? ' The workflow was active and is active again on the new version.' : ''),
+        ...(warning ? { warning: `${warning} Tell the user.` } : {}),
       };
     }
     default:

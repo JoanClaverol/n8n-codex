@@ -1,3 +1,5 @@
 node_modules/
 n8n-workflows/
 .env
+# n8n_data volume archives: they hold credentials and the encryption key
+backups/

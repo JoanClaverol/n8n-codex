@@ -1,13 +1,16 @@
-# n8n — course installation (WBS Module 3, "Docker & n8n Installation").
-# Reproduces the Docker Desktop steps from the lesson as code:
-#   container "n8n", host port 5678, persistent volume "n8n_data"
-#   mounted at /home/node/.n8n, and the three required env vars.
+# n8n + Python task runner (WBS Module 3 "Docker & n8n Installation" + Module 6
+# "n8n Runners setup"). Works on a fresh machine with no .env:
+#   container "n8n", host port 5678 (loopback), persistent volume "n8n_data"
+#   mounted at /home/node/.n8n, plus a runner sidecar so Python Code nodes run.
 #
 #   docker compose up -d      # install / start
 #   docker compose down       # stop (data stays in the n8n_data volume)
+#
+# n8n and the runner MUST be the same version, so both read N8N_VERSION and it
+# is pinned — never "latest". Bump the default here (and in test/helpers.js).
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.6.4}
     container_name: n8n
     restart: unless-stopped
     ports:
@@ -15,14 +18,46 @@ services:
       # not for everyone on the same Wi-Fi.
       - "127.0.0.1:5678:5678"
     environment:
-      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-Europe/Madrid}
-      - TZ=${TZ:-Europe/Madrid}
-      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Europe/Madrid}
+      TZ: ${TZ:-Europe/Madrid}
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_RUNNERS_MODE: external
+      # Shared secret between n8n and the runner. The task broker (port 5679)
+      # is never published — only the runner container can reach it — so a
+      # built-in default is fine for a local install; override it in .env.
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:-n8n-codex-local-runner}
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: "0.0.0.0"
     volumes:
       - n8n_data:/home/node/.n8n
+    networks:
+      - n8n_network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:5678/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  n8n-runner:
+    image: n8nio/runners:${N8N_VERSION:-3.6.4}
+    container_name: n8n_python_runner
+    restart: unless-stopped
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:-n8n-codex-local-runner}
+    networks:
+      - n8n_network
+    depends_on:
+      n8n:
+        condition: service_healthy
 
 volumes:
   n8n_data:
     # Exact name (no compose project prefix) so it matches the volume the
-    # course has students create by hand — existing data is adopted as-is.
+    # course has students create by hand — existing data is adopted as-is,
+    # and a fresh install simply gets a new one.
     name: n8n_data
+
+networks:
+  n8n_network:
+    driver: bridge

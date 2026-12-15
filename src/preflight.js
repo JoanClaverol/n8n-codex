@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveN8nUrl } from './docker.js';
-import { docsMcpAddArgs, mcpAddArgs, mcpNeedsFlags } from './cli/args.js';
+import { codexCommand } from './codex-cmd.js';
+import { MCP_NAME, docsMcpAddArgs, mcpAddArgs, mcpNeedsFlags, mcpRegistration } from './cli/args.js';
 
 const exec = promisify(execFile);
 const ok = (s) => console.log(`  \x1b[32m✓\x1b[0m ${s}`);
@@ -16,14 +17,16 @@ async function run(cmd, args, opts = {}) {
   return stdout;
 }
 
-// npm installs codex as a .cmd shim on Windows; execFile refuses those
-// without a shell (CVE-2024-27980 hardening). All args here are literals.
-const codexOpts = { shell: process.platform === 'win32' };
+/** Run codex with the platform-correct launch (see codex-cmd.js). */
+function codex(args) {
+  const cmd = codexCommand(args);
+  return run(cmd.file, cmd.args, { shell: cmd.shell });
+}
 
 /** Launch `codex --version` the same way preflight does (shell for the
  *  Windows .cmd shim). Exported so tests can exercise the platform quirk. */
 export async function codexVersion() {
-  return run('codex', ['--version'], codexOpts);
+  return codex(['--version']);
 }
 
 async function n8nReachable(url, tries = 1, delayMs = 1000) {
@@ -90,7 +93,11 @@ export async function preflight(cfg) {
   }
 
   // 3. codex login
-  if (fs.existsSync(path.join(os.homedir(), '.codex', 'auth.json'))) {
+  // Ask codex itself — it may keep credentials in the OS keychain instead of
+  // a file. Older builds without `login status` fall back to the auth file.
+  const loggedIn = await codex(['login', 'status']).then(() => true, () =>
+    fs.existsSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json')));
+  if (loggedIn) {
     ok('codex is logged in');
   } else {
     bad('codex is not logged in yet');
@@ -102,13 +109,16 @@ export async function preflight(cfg) {
   // baked into the registered command — the MCP process codex spawns gets no
   // other way to learn them — so re-register whenever such flags are in play.
   try {
-    const listed = await run('codex', ['mcp', 'list'], codexOpts);
-    const registered = /^n8n\s/m.test(listed);
+    const listed = await codex(['mcp', 'list']);
+    const { registered, legacy } = mcpRegistration(listed);
+    // pre-rename installs registered us as "n8n" — drop that duplicate (only
+    // when it really is ours; someone else's "n8n" server is not touched)
+    if (legacy) await codex(['mcp', 'remove', 'n8n']).catch(() => {});
     if (registered && !mcpNeedsFlags(cfg)) {
       ok('codex can talk to n8n');
     } else {
-      if (registered) await run('codex', ['mcp', 'remove', 'n8n'], codexOpts).catch(() => {});
-      await run('codex', mcpAddArgs(cfg), codexOpts);
+      if (registered) await codex(['mcp', 'remove', MCP_NAME]).catch(() => {});
+      await codex(mcpAddArgs(cfg));
       ok(registered ? 'pointed codex at this n8n (updated for your flags)' : 'connected codex to n8n (first-time setup)');
     }
     // Docs lookup (optional): the free n8n docs MCP server gives the AI real
@@ -116,7 +126,7 @@ export async function preflight(cfg) {
     // silent because everything works without it.
     if (!/^n8n-docs\s/m.test(listed)) {
       try {
-        await run('codex', docsMcpAddArgs(), codexOpts);
+        await codex(docsMcpAddArgs());
         ok('connected codex to the n8n docs (smarter node suggestions)');
       } catch { /* optional */ }
     }

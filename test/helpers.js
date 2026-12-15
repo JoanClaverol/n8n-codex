@@ -11,7 +11,9 @@ export const exec = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fakeSrc = path.join(__dirname, 'fixtures', 'fake-codex.js');
 
-export const N8N_IMAGE = 'docker.n8n.io/n8nio/n8n:latest';
+// Pinned: n8n-codex targets n8n 3.x, and `latest` let upstream CLI changes
+// break the suite overnight. Bump deliberately.
+export const N8N_IMAGE = 'docker.n8n.io/n8nio/n8n:3.6.4';
 
 
 /** n8n only preserves imported ids in its own format: 16 chars of [A-Za-z0-9]. */
@@ -19,6 +21,21 @@ export function testWorkflowId() {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   return Array.from({ length: 16 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
+/** A workflow n8n can publish: it has a real (schedule) trigger. */
+export const seedTriggerWorkflow = (id, name) => ({
+  ...seedWorkflow(id, name),
+  nodes: [
+    {
+      parameters: { rule: { interval: [{ field: 'hours' }] } },
+      id: '22222222-2222-2222-2222-222222222222',
+      name: 'Schedule Trigger',
+      type: 'n8n-nodes-base.scheduleTrigger',
+      typeVersion: 1.2,
+      position: [0, 0],
+    },
+  ],
+});
+
 /** A minimal but valid workflow accepted by `n8n import:workflow`. */
 export const seedWorkflow = (id, name) => ({
   id,

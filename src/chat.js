@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BridgeError } from './error.js';
+import { codexCommand } from './codex-cmd.js';
 import { chatInstructions } from './agent/chat-instructions.js';
 import { plainText } from './agent/plain-text.js';
 
@@ -59,7 +60,6 @@ export function chatTurn(cfg, id, name, message, model, onEvent) {
   const dir = chatDir(id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), chatInstructions(cfg, { id, name }));
-  s.busy = true;
 
   // exec-level options must come BEFORE the `resume` subcommand.
   // --approve-for-me auto-reviews approvals under the workspace-write
@@ -74,14 +74,13 @@ export function chatTurn(cfg, id, name, message, model, onEvent) {
   // metacharacters (&, |, %, quotes) in free-form text as shell syntax.
   args.push('-');
 
+  // all args are shell-safe literals (flags, the tmpdir path, ids); this can
+  // throw on Windows for an unusable path, so it too runs before the lock is taken
+  const cmd = codexCommand(args);
+  s.busy = true;
+
   return new Promise((resolve, reject) => {
-    const win = process.platform === 'win32';
-    // cmd.exe gets argv joined with spaces un-escaped — quote so the tmpdir
-    // path (which may contain spaces) survives; all args are shell-safe literals
-    const p = spawn('codex', win ? args.map((a) => `"${a}"`) : args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: win,
-    });
+    const p = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], shell: cmd.shell });
     s.proc = p;
     // one exit path: whatever settles first clears the lock and the watchdog
     let settled = false;

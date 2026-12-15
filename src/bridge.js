@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { backupDir, ensureContainer, exportWorkflows, importWorkflow, importWorkflowRaw, resolveN8nUrl, setWorkflowActive } from './docker.js';
+import { backupDir, ensureContainer, exportWorkflows, importWorkflow, reactivationWarning, resolveN8nUrl, setWorkflowActive } from './docker.js';
 import { BridgeError } from './error.js';
 import { agentsMd } from './agent/agents-md.js';
 
@@ -63,8 +63,8 @@ export async function list(cfg) {
 }
 
 /**
- * Flip a workflow's active flag. The CLI updates silently even for unknown
- * ids, so existence is checked first. Returns the updated dashboard row.
+ * Publish/unpublish a workflow. Existence is checked first so an unknown id
+ * gets a clear "not found". Returns the updated dashboard row.
  */
 export async function setActive(cfg, id, active) {
   await ensureContainer(cfg.container);
@@ -92,9 +92,10 @@ export async function restore(cfg, id) {
     throw new BridgeError(`Backup ${files[files.length - 1]} is corrupt — delete it (${latest}) and run restore again to use the next-oldest backup.`);
   }
   await ensureContainer(cfg.container);
-  await importWorkflowRaw(cfg.container, wf);
+  // no new backup (restore consumes backups); a currently-active workflow stays active
+  const result = await importWorkflow(cfg.container, wf, { backup: false });
   fs.unlinkSync(latest);
-  return { wf, when: files[files.length - 1].replace('.json', ''), remaining: files.length - 1 };
+  return { wf, when: files[files.length - 1].replace('.json', ''), remaining: files.length - 1, warning: reactivationWarning(result) };
 }
 
 export async function pull(cfg, id) {
@@ -114,7 +115,9 @@ export async function pull(cfg, id) {
 export async function push(cfg, file) {
   await ensureContainer(cfg.container);
   const wf = readWorkflowFile(file);
-  await importWorkflow(cfg.container, wf);
+  const result = await importWorkflow(cfg.container, wf);
+  // non-enumerable: callers that treat the return value as the workflow stay unaffected
+  Object.defineProperty(wf, 'deployWarning', { value: reactivationWarning(result), enumerable: false });
   return wf;
 }
 
@@ -132,9 +135,10 @@ export function watchFile(cfg, file, log = console.log) {
     if (busy) { again = true; return; }
     busy = true;
     try {
-      await push(cfg, file);
+      const pushed = await push(cfg, file);
       lastPushed = mtime;
       log(`${dim(now())} ${ok('✓ deployed to n8n')} ${dim('(refresh the n8n tab)')}`);
+      if (pushed.deployWarning) log(`${dim(now())} ${warn('⚠ ' + pushed.deployWarning)}`);
     } catch (err) {
       log(`${dim(now())} ${warn('✗ ' + err.message)}`);
     } finally {

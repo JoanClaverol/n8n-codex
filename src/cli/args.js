@@ -45,11 +45,26 @@ export function parseArgs(argv) {
   return { cfg, cmd, arg };
 }
 
+/** Name our MCP server is registered under in codex. Deliberately NOT "n8n":
+ * that name is commonly taken by n8n's own built-in MCP server, and a name
+ * clash made the chat talk to the wrong server. */
+export const MCP_NAME = 'n8n-codex';
+
+/** Read `codex mcp list` (text table): is our server registered, and is the
+ * pre-rename entry (name "n8n", command `n8n-codex mcp`) still around? A
+ * server named "n8n" that is NOT ours (e.g. n8n's built-in one) is left alone. */
+export function mcpRegistration(listed) {
+  return {
+    registered: new RegExp(`^${MCP_NAME}\\s+n8n-codex\\s+mcp\\b`, 'm').test(listed),
+    legacy: /^n8n\s+n8n-codex\s+mcp\b/m.test(listed),
+  };
+}
+
 /** argv for `codex mcp add`: the registered server must target the same
  * container/URL as this invocation, or every chat tool call would silently
  * talk to the default container. Defaults are omitted to keep it short. */
 export function mcpAddArgs(cfg) {
-  const args = ['mcp', 'add', 'n8n', '--', 'n8n-codex', 'mcp'];
+  const args = ['mcp', 'add', MCP_NAME, '--', 'n8n-codex', 'mcp'];
   if (cfg.container !== 'n8n') args.push(`--container=${cfg.container}`);
   if (cfg.n8nUrlExplicit) args.push(`--n8n-url=${cfg.n8nUrl}`);
   return args;

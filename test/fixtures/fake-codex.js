@@ -82,7 +82,7 @@ if (argv[0] === 'app-server') {
 } else if (argv[0] === '--version') {
   console.log('codex-cli 0.0.0-fake');
 } else if (argv[0] === 'mcp' && argv[1] === 'list') {
-  console.log('n8n  n8n-codex mcp');
+  console.log('n8n-codex  n8n-codex  mcp');
 } else if (argv[0] === 'mcp' && argv[1] === 'add') {
   // accept silently, like the real thing
 } else if (argv[0] === 'exec') {

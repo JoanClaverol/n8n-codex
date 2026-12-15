@@ -11,12 +11,9 @@ const tmpName = () => `/tmp/.n8n-codex-${process.pid}-${++seq}.json`;
 
 export const backupDir = (id) => path.join(os.homedir(), '.n8n-codex', 'backups', id);
 
-/** Best-effort snapshot of a workflow's current state before it is overwritten. */
-async function backupBefore(container, id) {
-  if (!id) return;
+/** Best-effort snapshot of a workflow's state before it is overwritten. */
+function writeBackup(id, current) {
   try {
-    const [current] = await exportWorkflows(container, id);
-    if (!current) return;
     const dir = backupDir(id);
     fs.mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -36,8 +33,10 @@ async function docker(args) {
     if (err.code === 'ENOENT') {
       throw new BridgeError('Docker CLI not found. Install Docker Desktop, start it, and try again.');
     }
-    // the n8n CLI logs its error text to stdout, not stderr — keep both
-    const detail = [err.stderr, err.stdout].filter(Boolean).join('\n').trim();
+    // the n8n CLI logs its error text to stdout, not stderr — keep both,
+    // minus the license-SDK chatter it prints on every invocation
+    const detail = [err.stderr, err.stdout].filter(Boolean).join('\n')
+      .split('\n').filter((l) => !l.startsWith('[license SDK]')).join('\n').trim();
     throw new BridgeError(detail || (err.message || '').trim());
   }
 }
@@ -99,18 +98,66 @@ export async function exportWorkflows(container, id) {
   }
 }
 
-/** Flip a workflow's active flag via the n8n CLI (persists in the container's DB). */
+/**
+ * Publish (activate) or unpublish a workflow via the n8n 3.x CLI. A running
+ * n8n picks the change up by itself. The CLI can report a failure (e.g. "no
+ * trigger node") without a failing exit code, so the result is verified.
+ */
 export async function setWorkflowActive(container, id, active) {
-  await docker(['exec', container, 'n8n', 'update:workflow', `--id=${id}`, `--active=${active}`]);
+  let out;
+  try {
+    out = await docker(['exec', container, 'n8n', active ? 'publish:workflow' : 'unpublish:workflow', `--id=${id}`]);
+  } catch (err) {
+    if (err instanceof BridgeError) throw new BridgeError(cliReason(err.message) || err.message);
+    throw err;
+  }
+  const [wf] = await exportWorkflows(container, id);
+  if (wf && (wf.active === true) !== active) {
+    throw new BridgeError(cliReason(out) || `n8n did not ${active ? 'activate' : 'deactivate'} the workflow.`);
+  }
 }
 
-/** Import (create or update by id) a single workflow object, snapshotting the previous state. */
-export async function importWorkflow(container, workflow) {
-  await backupBefore(container, workflow.id);
-  return importWorkflowRaw(container, workflow);
+/** n8n's own explanation from publish/unpublish output, as one line without the progress chatter. */
+function cliReason(text) {
+  return text.split('\n').map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('[license SDK]') && !/^(Un)?publishing workflow/i.test(l) && !/^A running n8n/.test(l))
+    .join(' ');
 }
 
-/** Import without taking a backup — used by restore, which consumes backups instead. */
+/**
+ * Import (create or update by id) a single workflow object.
+ * `n8n import:workflow` always leaves the workflow unpublished, so a workflow
+ * that was active is published again afterwards — an edit must not silently
+ * switch a student's schedule or webhook off.
+ * Returns { wasActive, republished, republishError }.
+ */
+export async function importWorkflow(container, workflow, { backup = true } = {}) {
+  let current = null;
+  if (workflow.id) {
+    try { [current] = await exportWorkflows(container, workflow.id); } catch { /* treated as new */ }
+  }
+  if (backup && current) writeBackup(workflow.id, current);
+  await importWorkflowRaw(container, workflow);
+  const result = { wasActive: current?.active === true, republished: false, republishError: null };
+  if (result.wasActive) {
+    try {
+      await setWorkflowActive(container, workflow.id, true);
+      result.republished = true;
+    } catch (err) {
+      result.republishError = err.message;
+    }
+  }
+  return result;
+}
+
+/** One line for humans/agents when an edit could not keep the workflow active. */
+export function reactivationWarning(result) {
+  return result?.republishError
+    ? `Saved, but the workflow is now INACTIVE: n8n could not re-activate the edited version (${result.republishError}). Fix it, then activate it again.`
+    : null;
+}
+
+/** The bare import — no backup, and the workflow ends up unpublished. */
 export async function importWorkflowRaw(container, workflow) {
   const tmp = tmpName();
   const payload = JSON.stringify([workflow]);

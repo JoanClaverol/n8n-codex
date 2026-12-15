@@ -17,11 +17,10 @@ export function renderDashboardPage(cfg) {
   webhooks answer on their own, without you pressing anything. <b>Inactive</b>
   workflows only run when you test them manually in the editor. Any number of
   workflows can be active at the same time — each one listens independently.</p>
-  <p>The badge saves the on/off state straight to n8n. One catch: the running n8n
-  only re-arms its triggers when the change happens inside its own editor. So after
-  toggling here — or after the AI edits an <b>active</b> workflow — flip the switch
-  off and on in the n8n editor, or restart n8n (<code>docker compose restart</code>),
-  to make the triggers really start or stop.</p>
+  <p>Click the badge to switch a workflow on or off — n8n picks the change up in
+  about 10 seconds. A workflow needs at least one trigger node (schedule, webhook, …)
+  before it can be active. When the AI edits an <b>active</b> workflow it stays active
+  on the new version; if the edit broke it, the AI tells you it was switched off.</p>
 </details>
 <input id="search" type="search" placeholder="Search workflows by name or ID…" hidden>
 <p id="status">Loading workflows…</p>

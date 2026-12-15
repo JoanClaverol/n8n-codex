@@ -12,6 +12,28 @@ function isDashboardOrigin(cfg, origin) {
   return o === `http://localhost:${cfg.port}` || o === `http://127.0.0.1:${cfg.port}` || o === `http://[::1]:${cfg.port}`;
 }
 
+/** n8n's login cookie, and the name the browser stores the dashboard's copy
+ * under. Cookies ignore the port, so localhost:5678 and the dashboard would
+ * share one "n8n-auth" — but n8n ties each login to a browser id kept in
+ * localStorage, which IS per port. Sharing the cookie made each address see
+ * the other's login as foreign and sign the user out there. */
+const N8N_COOKIE = 'n8n-auth';
+const DASHBOARD_COOKIE = 'n8n-codex-auth';
+
+/** Browser -> n8n: send only the dashboard's own login, under n8n's name. */
+function cookiesToN8n(header) {
+  return header.split(';').map((c) => c.trim())
+    .filter((c) => c && !c.startsWith(`${N8N_COOKIE}=`))
+    .map((c) => (c.startsWith(`${DASHBOARD_COOKIE}=`) ? N8N_COOKIE + c.slice(DASHBOARD_COOKIE.length) : c))
+    .join('; ');
+}
+
+/** n8n -> browser: store (or clear) the login under the dashboard's name. */
+function cookiesToBrowser(setCookie) {
+  return [].concat(setCookie).map((c) =>
+    (c.startsWith(`${N8N_COOKIE}=`) ? DASHBOARD_COOKIE + c.slice(N8N_COOKIE.length) : c));
+}
+
 /** Headers for the upstream request: n8n must see its own host — and a
  * matching Origin. n8n's push websocket accepts the upgrade, then checks
  * Origin against Host and drops the connection with "Invalid origin!"
@@ -23,6 +45,10 @@ function isDashboardOrigin(cfg, origin) {
 function upstreamHeaders(cfg, req, target) {
   const headers = { ...req.headers, host: target.host };
   if (headers.origin && isDashboardOrigin(cfg, headers.origin)) headers.origin = `http://${target.host}`;
+  if (headers.cookie) {
+    headers.cookie = cookiesToN8n(headers.cookie);
+    if (!headers.cookie) delete headers.cookie;
+  }
   return headers;
 }
 
@@ -36,6 +62,7 @@ export function proxyToN8n(cfg, req, res) {
       const headers = { ...upRes.headers };
       delete headers['x-frame-options'];
       delete headers['content-security-policy'];
+      if (headers['set-cookie']) headers['set-cookie'] = cookiesToBrowser(headers['set-cookie']);
       res.writeHead(upRes.statusCode, headers);
       upRes.pipe(res);
     },

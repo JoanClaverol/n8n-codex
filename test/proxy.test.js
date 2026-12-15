@@ -109,6 +109,31 @@ test('a foreign Origin is forwarded untouched so n8n can reject it', async (t) =
     'foreign push origin passes through so n8n can close it with "Invalid origin!"');
 });
 
+test('the dashboard login never touches the login of n8n on its own port', async (t) => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers.cookie);
+    res.writeHead(200, { 'set-cookie': ['n8n-auth=new; Path=/; HttpOnly', 'other=1; Path=/'] });
+    res.end();
+  });
+  const port = await freePort();
+  server.listen(port, '127.0.0.1');
+  await new Promise((r) => server.on('listening', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const { url } = await startDashboard(t, { n8nUrl: `http://localhost:${port}` });
+  const get = (cookie) => fetch(url + '/rest/login', { headers: cookie ? { cookie } : {} });
+
+  // signed in on both addresses: n8n gets the dashboard's login only
+  const res = await get('n8n-auth=direct; theme=dark; n8n-codex-auth=dash');
+  assert.equal(seen[0], 'theme=dark; n8n-auth=dash');
+  // signed in on n8n's own port only: that login must not leak in, or n8n
+  // rejects it and tells the browser to clear it
+  await get('n8n-auth=direct');
+  assert.equal(seen[1], undefined);
+  // what n8n sets (or clears) lands under the dashboard's name
+  assert.deepEqual(res.headers.getSetCookie(), ['n8n-codex-auth=new; Path=/; HttpOnly', 'other=1; Path=/']);
+});
+
 /** Upstream that accepts TCP and reads (like a booting n8n) but never answers. */
 async function startSilentUpstream(t) {
   const sockets = [];

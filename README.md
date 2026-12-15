@@ -24,6 +24,12 @@ that prevent most install problems:
   app and wait until it says "Engine running" (whale icon steady) before typing
   any `docker` command.
 
+Everything is typed into a **terminal**: *Terminal* on macOS, *PowerShell* on
+Windows. Paste one line, press Enter, wait for it to finish, then the next.
+The setup creates a folder called `n8n-codex` wherever your terminal is when
+you run `git clone` (normally your home folder) — remember where it is, you
+need it again for updates.
+
 ## One-time setup (~10 min)
 
 Open the section for your operating system and follow it top to bottom.
@@ -80,6 +86,14 @@ Windows quirks, in the order you may hit them:
 - *"running scripts is disabled on this system"* → run
   `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`,
   answer `Y`, and retry the failed command. One time only.
+- Docker Desktop shows *"WSL update required"* / *"WSL 2 is not installed"* →
+  open PowerShell **as Administrator** (right-click → *Run as administrator*),
+  run `wsl --update`, reboot, start Docker Desktop again.
+- Docker Desktop complains that *virtualization is not enabled* → it has to be
+  switched on in the PC's BIOS/UEFI; ask your instructor, it is a one-time
+  setting that differs per laptop brand.
+- Windows Firewall may ask whether to allow Docker or Node — allow it on
+  *private* networks. Nothing here is reachable from other computers anyway.
 - Prefer **Git Bash**? The same commands work there unchanged.
 
 </details>
@@ -144,12 +158,44 @@ with `sudo`, or switch to nvm (above), which never needs sudo.
 
 </details>
 
-**First time only:** open http://localhost:5678 and create the n8n owner account
-(email, name, password with 8+ characters, a number, and a capital letter).
+### Check that it worked (all systems)
+
+`docker compose up -d` downloads n8n the first time — a few minutes on a slow
+connection; wait until you get your prompt back. Then:
+
+```sh
+docker ps --format "{{.Names}}: {{.Status}}"
+```
+
+must list both containers as `Up` (the first can say `health: starting` for
+half a minute):
+
+```text
+n8n_python_runner: Up 20 seconds
+n8n: Up 50 seconds (healthy)
+```
+
+And `n8n-codex --help` must print a list of commands. If it says "not found",
+open a new terminal and try again.
+
+### First time only: your n8n account and a first workflow
+
+1. Open http://localhost:5678 and create the n8n owner account (email, name,
+   password with 8+ characters, a number, and a capital letter). The account
+   lives only on your computer.
+2. In n8n, create a new workflow, give it a name, and add any first node (a
+   manual trigger is enough) so it gets saved.
+   n8n-codex lists the workflows that exist in n8n; with none, the dashboard has
+   nothing to show yet.
 
 Already installed n8n by hand as a Docker container? `docker compose up -d`
-adopts your existing `n8n_data` volume — nothing is lost. Timezone or version
-overrides go in `.env` (copy `.env.example`).
+adopts your existing `n8n_data` volume — nothing is lost (remove the old
+container first if Docker says the name `n8n` is taken: `docker rm -f n8n`).
+Timezone or version overrides go in `.env` (copy `.env.example`) — optional.
+
+`docker compose up -d` starts two containers: **n8n** itself and a small
+**Python runner** next to it. The runner is what lets a Code node run Python
+(pick *Python* as the language in the node) — nothing to configure.
 
 ## Every day after that
 
@@ -160,10 +206,30 @@ itself), then:
 n8n-codex
 ```
 
-That's it. It checks everything (and starts n8n for you if it's stopped), then opens
-http://localhost:5680 — a list of your workflows:
+That's it. It checks everything (and starts n8n for you if it's stopped):
+
+```text
+Checking your setup…
+  ✓ n8n is running
+  ✓ AI assistant (codex) is installed
+  ✓ codex is logged in
+  ✓ connected codex to n8n (first-time setup)
+  ✓ connected codex to the n8n docs (smarter node suggestions)
+
+Ready! Open http://localhost:5680 in your browser  (keep this window open; Ctrl-C stops it)
+```
+
+A red `✗` means something is missing — the yellow `→` line right under it is the
+exact command that fixes it; run it, then run `n8n-codex` again.
+
+Your browser then opens http://localhost:5680 — a list of your workflows:
 
 ![The dashboard: your workflows with a Chat button on each](docs/screenshots/dashboard.webp)
+
+The first time you open a workflow here, the canvas shows n8n's sign-in page: use
+the same email and password as on http://localhost:5678. It is the same n8n, but
+each address keeps its own login, so signing in on one never signs you out of the
+other.
 
 Click **Chat** on a workflow and just say what you want:
 
@@ -179,6 +245,31 @@ workflow in the browser and can be changed between messages.
 
 Keep the terminal window open while you work; Ctrl-C stops the tool.
 
+Two addresses, two jobs — both only reachable from your own computer:
+
+| Address | What it is |
+|---|---|
+| http://localhost:5680 | **n8n-codex** — the dashboard and the chat (only while `n8n-codex` runs in a terminal) |
+| http://localhost:5678 | **n8n** itself — always on while Docker runs |
+
+### Python in Code nodes
+
+Add a **Code** node, set its *Language* to **Python**, and write normal Python —
+or ask the chat: "add a Code node in Python that keeps only the items where
+price is above 10". It runs in the `n8n_python_runner` container that
+`docker compose up -d` started for you; there is nothing to install.
+
+### Stopping, and removing everything
+
+```sh
+docker compose down          # stop n8n (run in the n8n-codex folder) — workflows are kept
+docker compose up -d         # start it again
+```
+
+To remove it all for good: `npm uninstall -g n8n-codex`, then
+`docker compose down -v` in the folder — **`-v` deletes your n8n workflows and
+credentials**, so only do it when you really want a clean slate.
+
 ### Active workflows (the status badge)
 
 Every workflow on the dashboard shows an **active** / **inactive** badge — click
@@ -192,18 +283,16 @@ it to flip the switch. Here's what it means:
   independently — a daily report, a webhook, and a mail poller can all be active
   at once without getting in each other's way. (The only clash n8n refuses: two
   active workflows listening on the *same* webhook URL.)
-- **One catch:** the badge (like the AI's edits) saves the on/off state straight
-  into n8n's database, but the *running* n8n only re-arms its triggers when the
-  change happens in its own editor. So after toggling the badge — or after the
-  AI edits an active workflow — flip the switch off/on inside the n8n editor, or
-  restart n8n from this folder:
+- **It needs a trigger.** n8n refuses to activate a workflow that has no trigger
+  node (schedule, webhook, …) — the dashboard shows n8n's reason when that happens.
+- **Edits keep it on.** When the AI (or `push` / `restore`) changes an active
+  workflow, n8n-codex publishes the new version right away, so it keeps running —
+  no restart, no off/on dance; n8n picks the change up in about 10 seconds. If
+  the edited version can't be activated (say the trigger was removed), the change
+  is still saved, the workflow is switched **off**, and you are told so.
 
-  ```sh
-  docker compose restart
-  ```
-
-  Until then the badge shows the *saved* state, which may not match what n8n is
-  actually listening for.
+n8n-codex targets **n8n 3.x** (it uses n8n's `publish:workflow` /
+`unpublish:workflow` commands).
 
 ## Updating
 
@@ -224,11 +313,12 @@ workflows or backups (workflows live in Docker's `n8n_data` volume, backups in
    ```sh
    git pull --ff-only
    npm install -g .
+   docker compose up -d        # applies n8n changes (e.g. adds the Python runner)
    ```
 
 4. Start it again: `n8n-codex`. Done.
 
-Both commands are safe to run as often as you like — if there's nothing new,
+These commands are safe to run as often as you like — if there's nothing new,
 they simply do nothing.
 
 If a command complains:
@@ -243,9 +333,12 @@ The Codex CLI and n8n itself are updated separately, whenever you want:
 
 ```sh
 npm install -g @openai/codex@latest   # newest Codex CLI
-docker compose pull                    # newest n8n image (run in this folder)
-docker compose up -d                   # restart n8n on it, keeping all data
 ```
+
+The n8n version is pinned in `docker-compose.yml` (n8n and its Python runner
+must always be the same version), so it moves when you update this repo. To try
+another 3.x version yourself, set `N8N_VERSION=<version>` in `.env` and run
+`docker compose up -d` — your data is kept.
 
 Run `n8n-codex` afterward — its setup check verifies the Codex MCP registration
 automatically and repairs it when needed.
@@ -256,7 +349,8 @@ n8n stores workflows in a database, not files. `n8n-codex` exposes them to the
 [Codex CLI](https://github.com/openai/codex) two ways:
 
 - **MCP tools** (`list_workflows`, `get_workflow`, `update_workflow`) — registered
-  automatically; any codex conversation can edit your workflows, including the
+  automatically with codex as a server named `n8n-codex` (so it never collides
+  with n8n's own built-in MCP server, usually registered as `n8n`); any codex conversation can edit your workflows, including the
   dashboard chat, which drives `codex exec` behind the scenes. The official
   [n8n docs MCP server](https://docs.n8n.io/connect/connect-to-n8n-docs-mcp-server)
   is registered too (when your codex version supports it), so the AI can look up
@@ -288,6 +382,28 @@ n8n-codex setup         # register the n8n MCP server with codex (run once)
 n8n-codex mcp           # the MCP server itself (codex launches this; not for humans)
 ```
 
+## Security: what this can and cannot touch
+
+- **Nothing is exposed to the network.** n8n (5678) and the dashboard (5680)
+  listen on `127.0.0.1` only — other people on the same Wi-Fi cannot open
+  them. The dashboard also refuses any change (chat message, on/off switch)
+  that some other web page in your browser tries to send to it behind your back.
+- **n8n-codex gives the AI three tools:** list workflows, read a workflow, save
+  a workflow. None of them can read your n8n credentials (they are never part
+  of workflow JSON) or delete a workflow, and every save is backed up first.
+  In the dashboard chat, Codex otherwise runs inside its own sandbox in an
+  empty temporary folder — not in your documents.
+- **What the AI *can* do is change workflows** — in the dashboard chat it is
+  told to stay on the one workflow you opened, but treat that as a strong
+  habit, not a lock. Read what it changed before you activate a workflow that
+  sends email, spends money, or calls paid APIs.
+- **Your prompts and workflow JSON go to OpenAI** (that is how Codex works,
+  under your own ChatGPT account). Don't paste passwords or API keys into the
+  chat — put them in n8n *Credentials*, which stay on your machine.
+- **`.env` and `n8n-workflows/` are never committed** (they are in
+  `.gitignore`). If you back up the `n8n_data` Docker volume, keep that file
+  private: it contains your credentials and the key that decrypts them.
+
 ## Safety
 
 - **The canvas locks while the AI works.** During a chat turn the embedded editor is
@@ -304,9 +420,8 @@ n8n-codex mcp           # the MCP server itself (codex launches this; not for hu
   canvas is currently showing — handy after navigating the embedded editor somewhere
   else. If the canvas isn't on a saved workflow, the chat stays on its current one.
 - Invalid workflow JSON is never deployed — it's rejected with an error instead.
-- If a workflow is **active**, toggle it off/on in the n8n UI after editing so its
-  triggers reload — see [Active workflows](#active-workflows-the-status-badge)
-  for why.
+- An **active** workflow stays active after an edit — see
+  [Active workflows](#active-workflows-the-status-badge).
 - Credentials are never stored in workflow JSON (only credential *references*), so
   the files are safe to share or commit.
 
@@ -330,7 +445,12 @@ Tests are not part of the installed package — students never download them.
 | Chat says codex is not logged in | Run `codex login` once |
 | `Port 5680 is already in use` | Dashboard already running — just open http://localhost:5680 |
 | `codex not found on PATH` | `npm install -g @openai/codex` (session keeps watching meanwhile) |
+| Dashboard says "No workflows yet" | Create and name a workflow in n8n (http://localhost:5678) first, then reload |
+| `docker compose up -d`: *"port is already allocated"* (5678) | Another n8n is already running — `docker ps`, then `docker rm -f <its name>` (data in the `n8n_data` volume is kept) |
+| `docker compose up -d`: *"container name "/n8n" is already in use"* | An older hand-made n8n container exists: `docker rm -f n8n`, then `docker compose up -d` again — the `n8n_data` volume is adopted |
+| `n8n-codex` worked before, now "not found" / "Cannot find module" | You moved or deleted the `n8n-codex` folder — `cd` into where it is now and run `npm install -g .` again |
 | Changes not visible in n8n | Refresh the browser tab |
+| Python Code node fails or never finishes | The runner isn't up: `docker compose up -d` in this folder, then `docker logs n8n_python_runner` |
 | `command not found` / `not recognized` right after an install | Close the terminal and open a new one — PATH updates only reach new windows |
 | `EACCES` / permission denied during `npm install -g` | Rerun with `sudo` (macOS/Linux), or install Node via [nvm](https://github.com/nvm-sh/nvm) |
 | PowerShell: "running scripts is disabled on this system" | `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`, answer `Y`, retry |

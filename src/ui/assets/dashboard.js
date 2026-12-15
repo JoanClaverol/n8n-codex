@@ -57,7 +57,16 @@ function render() {
   }
 
   document.getElementById('tbl').hidden = shown.length === 0;
-  if (!query) status.textContent = workflows.length + ' workflow(s).';
+  if (!workflows.length) {
+    // a brand-new n8n has nothing to chat about yet — say what to do next
+    status.textContent = 'No workflows yet. Create one in n8n (';
+    const link = document.createElement('a');
+    link.href = n8nUrl;
+    link.target = '_blank';
+    link.textContent = 'open n8n';
+    status.append(link, '), give it a name, then reload this page.');
+  }
+  else if (!query) status.textContent = workflows.length + ' workflow(s).';
   else if (shown.length) status.textContent = shown.length + ' of ' + workflows.length + ' workflow(s).';
   else status.textContent = 'No workflows match "' + search.value.trim() + '".'; // textContent — query stays inert
 }

@@ -7,7 +7,7 @@ import { workflowRules } from './rules.js';
 export function chatInstructions(cfg, wf) {
   return `# n8n workflow chat session
 
-You are helping a student edit their n8n workflow through the "n8n" MCP tools
+You are helping a student edit their n8n workflow through the "n8n-codex" MCP tools
 (list_workflows, get_workflow, update_workflow).
 
 ## Rules
@@ -23,6 +23,8 @@ You are helping a student edit their n8n workflow through the "n8n" MCP tools
 - Unsure about a node's exact type name or parameters? If an "n8n-docs" search
   tool is available, look it up there before writing JSON — never guess.
 ${workflowRules()}
+- If update_workflow returns a "warning", the workflow was switched off by the
+  edit — tell the student plainly and say what to fix.
 - After a successful update, remind the student to refresh their n8n tab:
   ${cfg.n8nUrl}/workflow/${wf.id}
 

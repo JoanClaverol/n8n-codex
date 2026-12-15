@@ -67,7 +67,7 @@ export function createRoutes(cfg) {
       return true;
     }
 
-    // dashboard toggle: flip a workflow's active flag through the n8n CLI
+    // dashboard toggle: publish/unpublish a workflow through the n8n CLI
     const wfActivate = req.url.match(/^\/api\/workflows\/([A-Za-z0-9_-]+)\/activate$/);
     if (wfActivate && req.method === 'POST') {
       // JSON content type required — same drive-by-POST stance as the chat routes
@@ -89,6 +89,8 @@ export function createRoutes(cfg) {
         if (err instanceof BridgeError && /not found/i.test(err.message)) {
           res.writeHead(404); res.end(err.message); return true;
         }
+        // n8n refused (e.g. "no trigger node") — the student's to fix, not a crash
+        if (err instanceof BridgeError) { res.writeHead(422, { 'content-type': 'text/plain; charset=utf-8' }); res.end(err.message); return true; }
         throw err; // server.js turns everything else into a 500 with the message
       }
       res.writeHead(200, { 'content-type': 'application/json' });

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { codexCommand } from './codex-cmd.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -9,12 +10,8 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  */
 export function listModels({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    const win = process.platform === 'win32';
-    const args = ['app-server'];
-    const child = spawn('codex', win ? args.map((arg) => `"${arg}"`) : args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: win,
-    });
+    const cmd = codexCommand(['app-server']);
+    const child = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], shell: cmd.shell });
 
     let settled = false;
     let initialized = false;

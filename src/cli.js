@@ -3,7 +3,7 @@ import { findLocal, list, pull, push, restore, session } from './bridge.js';
 import { serve } from './server.js';
 import { BridgeError } from './error.js';
 import { HELP } from './cli/help.js';
-import { docsMcpAddArgs, mcpAddArgs, parseArgs } from './cli/args.js';
+import { MCP_NAME, docsMcpAddArgs, mcpAddArgs, parseArgs } from './cli/args.js';
 
 function requireId(id, usage) {
   if (!id) { console.error(`Usage: n8n-codex ${usage}`); process.exit(1); }
@@ -37,12 +37,18 @@ export async function run(argv) {
 
       case 'setup': {
         const { execFileSync } = await import('node:child_process');
-        const shell = process.platform === 'win32';
-        execFileSync('codex', mcpAddArgs(cfg), { stdio: 'inherit', shell });
+        const { codexCommand } = await import('./codex-cmd.js');
+        const codex = (args, stdio) => {
+          const cmd = codexCommand(args);
+          return execFileSync(cmd.file, cmd.args, { stdio, shell: cmd.shell });
+        };
+        // re-running setup must replace our entry, never stack a second one
+        try { codex(['mcp', 'remove', MCP_NAME], 'ignore'); } catch { /* not registered yet */ }
+        codex(mcpAddArgs(cfg), 'inherit');
         // Optional: the free n8n docs MCP server (needs `codex mcp add --url`
         // support; everything works without it, so failures are silent).
-        try { execFileSync('codex', docsMcpAddArgs(), { stdio: 'ignore', shell }); } catch { /* optional */ }
-        console.log('Registered MCP server "n8n" with codex. Try:  codex  →  "list my n8n workflows"');
+        try { codex(docsMcpAddArgs(), 'ignore'); } catch { /* optional */ }
+        console.log(`Registered MCP server "${MCP_NAME}" with codex. Try:  codex  →  "list my n8n workflows"`);
         return 0;
       }
 
@@ -68,13 +74,15 @@ export async function run(argv) {
         if (!file) throw new BridgeError(`No local copy of "${id}" in ${cfg.dir} — run: n8n-codex pull ${id}`);
         const pushed = await push(cfg, file);
         console.log(`deployed "${pushed.name}" — refresh the n8n tab.`);
+        if (pushed.deployWarning) console.log(`\x1b[33m${pushed.deployWarning}\x1b[0m`);
         return 0;
       }
 
       case 'restore': {
         const id = requireId(arg, 'restore <workflow-id>');
-        const { wf, when, remaining } = await restore(cfg, id);
+        const { wf, when, remaining, warning } = await restore(cfg, id);
         console.log(`Restored "${wf.name}" to its state from ${when} — refresh the n8n tab.`);
+        if (warning) console.log(`\x1b[33m${warning}\x1b[0m`);
         console.log(remaining ? `${remaining} older backup(s) remain; run again to go further back.` : 'No older backups remain.');
         return 0;
       }

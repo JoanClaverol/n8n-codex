@@ -5,13 +5,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hasDocker, installFakeCodex, seedWorkflow, startThrowawayN8n, startDashboard, testWorkflowId } from './helpers.js';
+import { hasDocker, installFakeCodex, seedTriggerWorkflow, seedWorkflow, startThrowawayN8n, startDashboard, testWorkflowId } from './helpers.js';
 
 const docker = await hasDocker();
 
 test('dashboard end-to-end: list, activate, chat, busy lock', { skip: !docker && 'no linux docker daemon' }, async (t) => {
   const id = testWorkflowId();
-  const container = await startThrowawayN8n(t, seedWorkflow(id, 'e2e self-test'));
+  const container = await startThrowawayN8n(t, seedTriggerWorkflow(id, 'e2e self-test'));
   const fake = installFakeCodex(t);
   const { url } = await startDashboard(t, { container });
 
@@ -42,6 +42,16 @@ test('dashboard end-to-end: list, activate, chat, busy lock', { skip: !docker &&
   });
   assert.equal(noFlag.status, 400);
   assert.equal((await flip(testWorkflowId(), true)).status, 404);
+
+  // n8n refuses to activate a workflow without a trigger: a readable 422, not a 500
+  const { importWorkflowRaw } = await import('../src/docker.js');
+  const manualId = testWorkflowId();
+  await importWorkflowRaw(container, seedWorkflow(manualId, 'manual only'));
+  const refused = await flip(manualId, true);
+  assert.equal(refused.status, 422);
+  assert.match(await refused.text(), /no trigger node/i);
+  const afterRefusal = await (await fetch(url + '/api/workflows')).json();
+  assert.equal(afterRefusal.find((w) => w.id === manualId).active, false);
 
   // models are discovered from the installed Codex CLI for this dashboard session
   const catalog = await (await fetch(url + '/api/models')).json();

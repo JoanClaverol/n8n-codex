@@ -29,10 +29,11 @@ ${workflowRules()}
 ## After each change
 
 Remind the user to refresh their n8n browser tab to see the update on the canvas.
-If the workflow is *active* (has live triggers), they should toggle it off and on
-in the n8n UI so triggers reload.
+An *active* workflow stays active: each deploy re-publishes it on the new version.
 
 After each save, check \`deploy.log\` (in this folder): a new \`✓ deployed\` line means
-your change is live in n8n; a \`✗\` line explains why it was rejected — fix and save again.
+your change is live in n8n; a \`✗\` line explains why it was rejected — fix and save again. A \`⚠\` line means
+the change was saved but the workflow could not be re-activated (e.g. its trigger
+node is gone) — tell the user.
 `;
 }

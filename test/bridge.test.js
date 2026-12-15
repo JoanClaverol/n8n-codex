@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { exec, hasDocker, seedWorkflow, startThrowawayN8n, testWorkflowId } from './helpers.js';
+import { exec, hasDocker, seedTriggerWorkflow, seedWorkflow, startThrowawayN8n, testWorkflowId } from './helpers.js';
 
 const docker = await hasDocker();
 
@@ -64,6 +64,44 @@ test('pull → push → restore round-trip', { skip: !docker && 'no linux docker
   assert.equal(remaining, 0);
   assert.equal((await exportWorkflows(container, id))[0].name, 'bridge self-test');
   await assert.rejects(restore(cfg, id), /No backups/);
+
+  // An ACTIVE workflow stays active through push and restore. `n8n
+  // import:workflow` unpublishes whatever it touches, so without the automatic
+  // re-publish every AI edit would silently switch a schedule/webhook off.
+  const { importWorkflowRaw } = await import('../src/docker.js');
+  const { setActive } = await import('../src/bridge.js');
+  const liveId = testWorkflowId();
+  t.after(() => fs.rmSync(backupDir(liveId), { recursive: true, force: true }));
+  await importWorkflowRaw(container, seedTriggerWorkflow(liveId, 'live self-test'));
+  assert.equal((await setActive(cfg, liveId, true)).active, true);
+  const live = await pull(cfg, liveId);
+  const liveEdit = JSON.parse(fs.readFileSync(live.file, 'utf8'));
+  liveEdit.name = 'live, edited';
+  fs.writeFileSync(live.file, JSON.stringify(liveEdit));
+  assert.equal((await push(cfg, live.file)).deployWarning, null);
+  let [liveNow] = await exportWorkflows(container, liveId);
+  assert.equal(liveNow.name, 'live, edited');
+  assert.equal(liveNow.active, true, 'edit kept the workflow active');
+  assert.equal(liveNow.activeVersionId, liveNow.versionId, 'the edited version is the published one');
+
+  // an edit n8n cannot publish (trigger removed) is saved, switched off, and says so
+  liveEdit.nodes = seedWorkflow(liveId, 'x').nodes;
+  fs.writeFileSync(live.file, JSON.stringify(liveEdit));
+  assert.match((await push(cfg, live.file)).deployWarning, /INACTIVE.*no trigger node/i);
+  assert.equal((await exportWorkflows(container, liveId))[0].active, false);
+
+  // restore keeps the CURRENT on/off state: it is off now, so it stays off…
+  assert.equal((await restore(cfg, liveId)).warning, null);
+  [liveNow] = await exportWorkflows(container, liveId);
+  assert.equal(liveNow.nodes[0].type, 'n8n-nodes-base.scheduleTrigger', 'trigger is back');
+  assert.equal(liveNow.active, false);
+  // …and once switched on, a restore leaves it on
+  await setActive(cfg, liveId, true);
+  await restore(cfg, liveId);
+  [liveNow] = await exportWorkflows(container, liveId);
+  assert.equal(liveNow.name, 'live self-test');
+  assert.equal(liveNow.active, true, 'restore kept the workflow active');
+  await assert.rejects(setActive(cfg, id, true), /no trigger node/i);
 
   // a corrupt backup fails with a friendly message, not a stack
   fs.mkdirSync(backupDir(id), { recursive: true });

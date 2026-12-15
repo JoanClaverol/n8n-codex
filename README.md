@@ -188,14 +188,44 @@ open a new terminal and try again.
    n8n-codex lists the workflows that exist in n8n; with none, the dashboard has
    nothing to show yet.
 
-Already installed n8n by hand as a Docker container? `docker compose up -d`
-adopts your existing `n8n_data` volume — nothing is lost (remove the old
-container first if Docker says the name `n8n` is taken: `docker rm -f n8n`).
 Timezone or version overrides go in `.env` (copy `.env.example`) — optional.
 
 `docker compose up -d` starts two containers: **n8n** itself and a small
 **Python runner** next to it. The runner is what lets a Code node run Python
 (pick *Python* as the language in the node) — nothing to configure.
+
+### Already have n8n in Docker?
+
+**The simple way: keep it.** If your n8n is version 3.x, skip
+`docker compose up -d`, here and when updating. n8n-codex works with the
+container you have (if it is not called `n8n`, start the tool with
+`n8n-codex --container=<its name>`).
+
+**To switch to the n8n from this repo** (it adds the Python runner), first check
+where your workflows are stored. `docker ps -a` shows the container's name; if
+it is not `n8n`, use that name in the commands below:
+
+```sh
+docker inspect -f "{{range .Mounts}}{{.Name}} {{.Destination}} {{end}}" n8n
+```
+
+- It prints `n8n_data /home/node/.n8n` → your workflows are in the `n8n_data`
+  volume, and the new n8n will use them. Put the old container aside and start
+  the new one, one line at a time:
+
+  ```sh
+  docker stop n8n
+  docker rename n8n n8n-old
+  docker compose up -d
+  ```
+
+- It prints **anything else, or nothing** → **stop here.** Your workflows are
+  somewhere the new n8n will not look, possibly only inside the container. Keep
+  using the n8n you have, or ask your instructor.
+
+**Never run `docker rm` on your old n8n to fix an error.** If your workflows are
+only inside that container, it deletes them, your credentials and the encryption
+key, with no way back. Renaming it deletes nothing.
 
 ## Every day after that
 
@@ -315,6 +345,9 @@ workflows or backups (workflows live in Docker's `n8n_data` volume, backups in
    npm install -g .
    docker compose up -d        # applies n8n changes (e.g. adds the Python runner)
    ```
+
+   Using an n8n you installed yourself? Skip the last line — see
+   [Already have n8n in Docker?](#already-have-n8n-in-docker)
 
 4. Start it again: `n8n-codex`. Done.
 
@@ -446,8 +479,8 @@ Tests are not part of the installed package — students never download them.
 | `Port 5680 is already in use` | Dashboard already running — just open http://localhost:5680 |
 | `codex not found on PATH` | `npm install -g @openai/codex` (session keeps watching meanwhile) |
 | Dashboard says "No workflows yet" | Create and name a workflow in n8n (http://localhost:5678) first, then reload |
-| `docker compose up -d`: *"port is already allocated"* (5678) | Another n8n is already running — `docker ps`, then `docker rm -f <its name>` (data in the `n8n_data` volume is kept) |
-| `docker compose up -d`: *"container name "/n8n" is already in use"* | An older hand-made n8n container exists: `docker rm -f n8n`, then `docker compose up -d` again — the `n8n_data` volume is adopted |
+| `docker compose up -d`: *"port is already allocated"* (5678) | Another n8n is probably already running. Do not delete it — see [Already have n8n in Docker?](#already-have-n8n-in-docker) |
+| `docker compose up -d`: *"container name "/n8n" is already in use"* | You already have an n8n container. Do not delete it — see [Already have n8n in Docker?](#already-have-n8n-in-docker) |
 | `n8n-codex` worked before, now "not found" / "Cannot find module" | You moved or deleted the `n8n-codex` folder — `cd` into where it is now and run `npm install -g .` again |
 | Changes not visible in n8n | Refresh the browser tab |
 | Python Code node fails or never finishes | The runner isn't up: `docker compose up -d` in this folder, then `docker logs n8n_python_runner` |

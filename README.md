@@ -32,6 +32,19 @@ need it again for updates.
 
 ## One-time setup (~10 min)
 
+> **Do you already have n8n in Docker?** If you installed n8n before (for
+> example in a course), **skip the `docker compose up -d` step** below. You
+> don't need a second n8n: this tool works with the one you have, as long as it
+> is version 3.x.
+>
+> Not sure? Run `docker ps -a` and look for `n8nio/n8n` in the IMAGE column. If
+> it is there, you have one. Its name is in the last column; if that is not
+> `n8n`, start the tool with `n8n-codex --container=<its name>`.
+>
+> Already ran it and got *"container name "/n8n" is already in use"*? Nothing is
+> broken. **Do not remove that container, your workflows may be inside it.**
+> Continue with the step after `docker compose up -d`.
+
 Open the section for your operating system and follow it top to bottom.
 
 <details>
@@ -48,10 +61,21 @@ Open the section for your operating system and follow it top to bottom.
 
 ```sh
 git clone https://github.com/JoanClaverol/n8n-codex.git && cd n8n-codex
-docker compose up -d              # install & start n8n
-npm install -g @openai/codex      # the AI assistant
-codex login                       # sign in with your ChatGPT account
-npm install -g .                  # this tool
+```
+
+Only if you **don't** have n8n in Docker yet, install and start it:
+
+```sh
+docker compose up -d
+```
+
+Then install the AI assistant, sign in with your ChatGPT account, and install
+this tool:
+
+```sh
+npm install -g @openai/codex
+codex login
+npm install -g .
 ```
 
 If an `npm install -g` line fails with `EACCES` / "permission denied", run the
@@ -73,7 +97,18 @@ same line with `sudo ` in front (it will ask for your Mac password).
 ```powershell
 git clone https://github.com/JoanClaverol/n8n-codex.git
 cd n8n-codex
+```
+
+Only if you **don't** have n8n in Docker yet, install and start it:
+
+```powershell
 docker compose up -d
+```
+
+Then install the AI assistant, sign in with your ChatGPT account, and install
+this tool:
+
+```powershell
 npm install -g @openai/codex
 codex login
 npm install -g .
@@ -116,7 +151,18 @@ nvm install --lts
 
 ```sh
 git clone https://github.com/JoanClaverol/n8n-codex.git && cd n8n-codex
+```
+
+Only if you **don't** have n8n in Docker yet, install and start it:
+
+```sh
 docker compose up -d
+```
+
+Then install the AI assistant, sign in with your ChatGPT account, and install
+this tool:
+
+```sh
 npm install -g @openai/codex
 codex login                       # if no browser opens, copy the printed URL into your Windows browser
 npm install -g .
@@ -147,7 +193,18 @@ nvm install --lts
 
 ```sh
 git clone https://github.com/JoanClaverol/n8n-codex.git && cd n8n-codex
+```
+
+Only if you **don't** have n8n in Docker yet, install and start it:
+
+```sh
 docker compose up -d
+```
+
+Then install the AI assistant, sign in with your ChatGPT account, and install
+this tool:
+
+```sh
 npm install -g @openai/codex
 codex login                       # if no browser opens, copy the printed URL into one
 npm install -g .
@@ -174,6 +231,9 @@ half a minute):
 n8n_python_runner: Up 20 seconds
 n8n: Up 50 seconds (healthy)
 ```
+
+If you kept the n8n you already had, you only see your own container, without
+`n8n_python_runner`. That is fine.
 
 And `n8n-codex --help` must print a list of commands. If it says "not found",
 open a new terminal and try again.
